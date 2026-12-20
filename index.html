@@ -26,8 +26,8 @@ tailwind.config = {
 }
 </script>
 <style>
-  .chart-box { height: 340px; }
-  @media (min-width: 768px) { .chart-box { height: 400px; } }
+  .chart-box { height: 320px; }
+  @media (min-width: 768px) { .chart-box { height: 380px; } }
   .matrix-cell { transition: background 0.15s; }
 </style>
 </head>
@@ -60,12 +60,21 @@ tailwind.config = {
 
   <!-- Live tuner -->
   <section class="bg-white rounded-lg border p-6 shadow-sm">
-    <div class="flex items-center justify-between mb-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
       <h2 class="font-serif text-lg font-semibold">Node tuner & live computation</h2>
-      <button onclick="loadPreset('nordic')" class="text-xs px-3 py-1 border rounded hover:bg-slate-50">Load Nordic preset</button>
+      <div class="flex gap-2">
+        <select id="presetSel" onchange="loadPreset(this.value)" class="text-xs border rounded px-2 py-1">
+          <option value="nordic">Nordic-like (Stable)</option>
+          <option value="usa">USA-like (Phantom II)</option>
+          <option value="germany">Germany-like (Local Failure)</option>
+          <option value="strained">Strained example</option>
+          <option value="crisis">Crisis example</option>
+        </select>
+        <button onclick="exportJSON()" class="text-xs px-3 py-1 border rounded hover:bg-slate-50">Export JSON</button>
+      </div>
     </div>
 
-    <div class="grid md:grid-cols-4 gap-4 mb-6">
+    <div class="grid md:grid-cols-5 gap-4 mb-6">
       <div>
         <label class="text-xs font-medium text-slate-600">Node</label>
         <select id="nodeSel" onchange="syncSliders()" class="w-full mt-1 border rounded px-2 py-1.5 text-sm">
@@ -85,25 +94,53 @@ tailwind.config = {
       <div><label class="text-xs">A <span id="aVal" class="font-mono">6.0</span></label><input type="range" id="a" min="1" max="10" step="0.5" value="6" class="w-full" oninput="update()"></div>
     </div>
 
-    <div class="grid sm:grid-cols-3 gap-4 text-sm font-mono">
+    <div class="grid sm:grid-cols-3 lg:grid-cols-6 gap-3 text-sm font-mono">
       <div class="bg-slate-50 p-3 rounded">V̄ <span id="vbar" class="font-bold">—</span></div>
       <div class="bg-slate-50 p-3 rounded">V_min <span id="vmin" class="font-bold">—</span></div>
       <div class="bg-slate-50 p-3 rounded">B̄ <span id="bbar" class="font-bold">—</span></div>
       <div class="bg-slate-50 p-3 rounded">s_min <span id="smin" class="font-bold">—</span></div>
       <div class="bg-slate-50 p-3 rounded">λ₂ <span id="lam" class="font-bold">—</span></div>
-      <div id="regimeBox" class="p-3 rounded font-semibold text-center">—</div>
+      <div id="regimeBox" class="p-3 rounded font-semibold text-center text-sm">—</div>
     </div>
   </section>
 
-  <!-- Matrix -->
+  <!-- Radar + Matrix row -->
+  <div class="grid lg:grid-cols-2 gap-6">
+    <section class="bg-white rounded-lg border p-6 shadow-sm">
+      <h2 class="font-serif text-lg font-semibold mb-3">Node viability radar (Vᵢ)</h2>
+      <div class="chart-box"><canvas id="radarChart"></canvas></div>
+    </section>
+    <section class="bg-white rounded-lg border p-6 shadow-sm">
+      <h2 class="font-serif text-lg font-semibold mb-3">Bond strength matrix Bᵢⱼ</h2>
+      <div id="matrix" class="grid grid-cols-9 gap-1 text-[10px] font-mono text-center overflow-x-auto"></div>
+    </section>
+  </div>
+
+  <!-- Node table -->
   <section class="bg-white rounded-lg border p-6 shadow-sm">
-    <h2 class="font-serif text-lg font-semibold mb-3">Bond strength matrix Bᵢⱼ</h2>
-    <div id="matrix" class="grid grid-cols-9 gap-1 text-[10px] font-mono text-center overflow-x-auto"></div>
+    <h2 class="font-serif text-lg font-semibold mb-3">Node breakdown</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs font-mono border-collapse">
+        <thead>
+          <tr class="bg-slate-100 text-left">
+            <th class="p-2 border">Node</th>
+            <th class="p-2 border text-center">C</th>
+            <th class="p-2 border text-center">K</th>
+            <th class="p-2 border text-center">S</th>
+            <th class="p-2 border text-center">A</th>
+            <th class="p-2 border text-center bg-teal-50">Vᵢ</th>
+            <th class="p-2 border text-center">sᵢ</th>
+            <th class="p-2 border text-center">qᵢ</th>
+          </tr>
+        </thead>
+        <tbody id="nodeTable"></tbody>
+      </table>
+    </div>
   </section>
 
   <!-- Phase space -->
   <section class="bg-white rounded-lg border p-6 shadow-sm">
-    <h2 class="font-serif text-lg font-semibold mb-2">Phase space (illustrative points)</h2>
+    <h2 class="font-serif text-lg font-semibold mb-2">Phase space (illustrative points + current)</h2>
     <div class="chart-box"><canvas id="phaseChart"></canvas></div>
   </section>
 
@@ -130,16 +167,36 @@ tailwind.config = {
 <script>
 const NODES = ["Helm","Shield","Lore","Stewards","Archive","Craft","Hands","Flow"];
 
-// Illustrative presets (not scored data)
 const PRESETS = {
   nordic: [
-    {C:9.5,K:9,S:3,A:8.5}, {C:8.5,K:8.5,S:3.5,A:7.5}, {C:9,K:8.5,S:3,A:8},
-    {C:8,K:8,S:4,A:7}, {C:9,K:9,S:3,A:8.5}, {C:8.5,K:9,S:3.5,A:8},
-    {C:8,K:8,S:3.5,A:7.5}, {C:8.5,K:8.5,S:3,A:8}
+    {C:9.5,K:9.0,S:3.0,A:8.5}, {C:8.5,K:8.5,S:3.5,A:7.5}, {C:9.0,K:8.5,S:3.0,A:8.0},
+    {C:8.0,K:8.0,S:4.0,A:7.0}, {C:9.0,K:9.0,S:3.0,A:8.5}, {C:8.5,K:9.0,S:3.5,A:8.0},
+    {C:8.0,K:8.0,S:3.5,A:7.5}, {C:8.5,K:8.5,S:3.0,A:8.0}
+  ],
+  usa: [
+    {C:6.0,K:7.0,S:11.0,A:4.0}, {C:7.5,K:8.0,S:8.5,A:5.0}, {C:4.0,K:6.0,S:14.2,A:3.0},
+    {C:8.0,K:9.0,S:9.5,A:6.0}, {C:5.0,K:6.0,S:13.8,A:3.5}, {C:12.0,K:14.0,S:6.0,A:10.0},
+    {C:6.5,K:7.0,S:7.5,A:5.0}, {C:6.0,K:7.5,S:10.0,A:4.5}
+  ],
+  germany: [
+    {C:8.0,K:8.5,S:5.5,A:6.0}, {C:5.0,K:6.0,S:9.0,A:2.4}, {C:7.0,K:7.5,S:6.0,A:5.0},
+    {C:7.5,K:8.0,S:6.5,A:5.5}, {C:8.0,K:8.0,S:5.0,A:6.0}, {C:9.0,K:10.0,S:5.0,A:7.0},
+    {C:7.0,K:7.0,S:5.5,A:5.5}, {C:7.5,K:8.0,S:6.0,A:5.0}
+  ],
+  strained: [
+    {C:7.5,K:7.5,S:6.5,A:6.0}, {C:7.0,K:7.0,S:6.0,A:5.5}, {C:6.5,K:6.5,S:7.0,A:5.0},
+    {C:7.0,K:7.0,S:6.5,A:5.5}, {C:7.5,K:7.5,S:6.0,A:6.0}, {C:8.0,K:8.0,S:5.5,A:6.5},
+    {C:6.5,K:6.5,S:6.5,A:5.0}, {C:7.0,K:7.0,S:6.0,A:5.5}
+  ],
+  crisis: [
+    {C:5.0,K:5.5,S:10.0,A:3.5}, {C:5.5,K:6.0,S:9.0,A:4.0}, {C:4.0,K:5.0,S:12.0,A:2.5},
+    {C:4.5,K:5.0,S:11.0,A:3.0}, {C:4.0,K:4.5,S:11.5,A:2.5}, {C:7.0,K:7.5,S:7.5,A:5.0},
+    {C:4.5,K:5.0,S:10.5,A:3.0}, {C:4.0,K:5.0,S:11.0,A:3.0}
   ]
 };
 
 let nodes = JSON.parse(JSON.stringify(PRESETS.nordic));
+let radarChart, phaseChart;
 
 function sign(x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
 function round6(x) { return Math.round(x * 1e6) / 1e6; }
@@ -167,7 +224,6 @@ function compute() {
   const Vmin = Math.min(...V);
   const smin = Math.min(...s);
 
-  // Laplacian eigenvalues (Jacobi)
   const L = Array.from({length:8}, () => Array(8).fill(0));
   for (let i = 0; i < 8; i++) {
     let d = 0;
@@ -234,9 +290,12 @@ function update() {
   document.getElementById('lam').textContent = r.lambda2.toFixed(3);
   const box = document.getElementById('regimeBox');
   box.textContent = r.regime.name;
-  box.className = `p-3 rounded font-semibold text-center ${r.regime.cls}`;
+  box.className = `p-3 rounded font-semibold text-center text-sm ${r.regime.cls}`;
 
   renderMatrix(r.B);
+  renderNodeTable(r);
+  updateRadar(r.V);
+  updatePhase(r);
 }
 
 function syncSliders() {
@@ -250,6 +309,7 @@ function syncSliders() {
 }
 
 function loadPreset(name) {
+  if (!PRESETS[name]) return;
   nodes = JSON.parse(JSON.stringify(PRESETS[name]));
   syncSliders();
 }
@@ -268,31 +328,93 @@ function renderMatrix(B) {
   }
 }
 
-// Phase chart (static illustrative)
-new Chart(document.getElementById('phaseChart'), {
-  type: 'scatter',
-  data: {
-    datasets: [{
-      label: 'Illustrative',
-      data: [
-        {x:12.4, y:0.48, label:'Nordic-like'},
-        {x:7.2, y:0.26, label:'Industrial'},
-        {x:3.5, y:0.13, label:'Phantom example'},
-        {x:5.4, y:0.18, label:'Crisis example'}
-      ],
-      backgroundColor: ['#059669','#d97706','#7c3aed','#be123c'],
-      pointRadius: 8
-    }]
-  },
-  options: {
-    responsive: true, maintainAspectRatio: false,
-    scales: {
-      x: { title: {display:true, text:'V̄'}, min:0, max:16 },
-      y: { title: {display:true, text:'B̄'}, min:0, max:0.6 }
-    },
-    plugins: { tooltip: { callbacks: { label: ctx => ctx.raw.label } } }
+function renderNodeTable(r) {
+  const tbody = document.getElementById('nodeTable');
+  tbody.innerHTML = '';
+  for (let i = 0; i < 8; i++) {
+    const isMin = r.V[i] === r.Vmin;
+    const tr = document.createElement('tr');
+    tr.className = isMin ? 'bg-amber-100' : (i%2 ? 'bg-slate-50' : '');
+    tr.innerHTML = `
+      <td class="p-2 border font-sans">${NODES[i]}</td>
+      <td class="p-2 border text-center">${nodes[i].C.toFixed(1)}</td>
+      <td class="p-2 border text-center">${nodes[i].K.toFixed(1)}</td>
+      <td class="p-2 border text-center text-rose-700">${nodes[i].S.toFixed(1)}</td>
+      <td class="p-2 border text-center">${nodes[i].A.toFixed(1)}</td>
+      <td class="p-2 border text-center font-bold ${isMin ? 'text-rose-700' : 'text-teal-700'}">${r.V[i].toFixed(2)}</td>
+      <td class="p-2 border text-center">${r.s[i].toFixed(3)}</td>
+      <td class="p-2 border text-center">${r.q[i].toFixed(2)}</td>
+    `;
+    tbody.appendChild(tr);
   }
-});
+}
+
+function updateRadar(V) {
+  const ctx = document.getElementById('radarChart');
+  if (radarChart) radarChart.destroy();
+  radarChart = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: NODES,
+      datasets: [{
+        label: 'Vᵢ',
+        data: V,
+        borderColor: '#0f766e',
+        backgroundColor: 'rgba(15, 118, 110, 0.2)',
+        borderWidth: 2,
+        pointRadius: 3
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: { r: { min: -5, max: 20, ticks: { stepSize: 5 } } },
+      plugins: { legend: { display: false } }
+    }
+  });
+}
+
+function updatePhase(r) {
+  const ctx = document.getElementById('phaseChart');
+  if (phaseChart) phaseChart.destroy();
+  const points = [
+    {x:12.4, y:0.48, label:'Nordic-like'},
+    {x:7.2, y:0.26, label:'Industrial'},
+    {x:3.5, y:0.13, label:'Phantom example'},
+    {x:5.4, y:0.18, label:'Crisis example'},
+    {x: r.Vbar, y: r.Bbar, label: 'Current (live)'}
+  ];
+  phaseChart = new Chart(ctx, {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: 'States',
+        data: points,
+        backgroundColor: ['#059669','#d97706','#7c3aed','#be123c','#0f766e'],
+        pointRadius: [6,6,6,6,9],
+        pointHoverRadius: 10
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: {
+        x: { title: {display:true, text:'V̄'}, min:0, max:16 },
+        y: { title: {display:true, text:'B̄'}, min:0, max:0.6 }
+      },
+      plugins: { tooltip: { callbacks: { label: ctx => ctx.raw.label + ': V̄=' + ctx.raw.x.toFixed(2) + ', B̄=' + ctx.raw.y.toFixed(3) } } }
+    }
+  });
+}
+
+function exportJSON() {
+  const r = compute();
+  const data = { nodes, aggregates: { Vbar: r.Vbar, Vmin: r.Vmin, Bbar: r.Bbar, smin: r.smin, lambda2: r.lambda2, regime: r.regime.name } };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'juno-state.json';
+  a.click();
+}
 
 update();
 </script>

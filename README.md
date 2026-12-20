@@ -6,7 +6,15 @@ Interactive browser-based implementation of the **JUNO v1.2-Final** regime class
 
 A self-contained single-page application that computes Node Viability \(V_i\), Cognitive Activation \(s_i\) (sign-preserving), Coupling Quality \(q_i\), Bond Strength matrix \(B_{ij}\), algebraic connectivity \(\lambda_2\) of the raw Laplacian, and the six-regime phase-space classifier — all in real time.
 
-All numerical policy (6-decimal rounding of aggregates before threshold comparisons) and classifier precedence from the production specification are implemented exactly.
+Features:
+- Live node tuner with sliders
+- Multiple illustrative presets (Nordic-like Stable, USA-like Phantom Type II, Germany-like Local Node Failure, etc.)
+- Radar chart of node viabilities
+- Colour-coded bond matrix
+- Node breakdown table
+- Live phase-space plot with current state marked
+- JSON export of current state
+- Exact v1.2-Final numerical policy (6-decimal rounding) and classifier precedence
 
 ## Status
 
@@ -19,6 +27,8 @@ See [neuralnations.org](https://neuralnations.org) and the [wintermute](https://
 ## Usage
 
 Open `index.html` in any modern browser. No build step required.
+
+To host on GitHub Pages: Settings → Pages → Deploy from branch → main → / (root).
 
 ## Licence
 
