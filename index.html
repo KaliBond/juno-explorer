@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JUNO v1.2-Final Explorer · CAMS</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        paper: '#faf8f5',
+        ink: '#1a1a1a',
+        teal: { 600: '#0f766e', 700: '#115e59' },
+        amber: { 600: '#d97706' },
+        rose: { 700: '#be123c' }
+      },
+      fontFamily: {
+        serif: ['Georgia', 'ui-serif', 'serif'],
+        mono: ['ui-monospace', 'SFMono-Regular', 'monospace']
+      }
+    }
+  }
+}
+</script>
+<style>
+  .chart-box { height: 340px; }
+  @media (min-width: 768px) { .chart-box { height: 400px; } }
+  .matrix-cell { transition: background 0.15s; }
+</style>
+</head>
+<body class="bg-paper text-ink font-sans antialiased min-h-screen">
+
+<header class="border-b bg-white sticky top-0 z-40 shadow-sm">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+    <div>
+      <h1 class="font-serif text-xl font-semibold tracking-tight">JUNO Explorer</h1>
+      <p class="text-xs text-slate-500">CAMS v1.0-Final · JUNO v1.2-Final production specification</p>
+    </div>
+    <div class="text-xs text-slate-400 hidden sm:block">Illustrative data · not scored panels</div>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-8 space-y-8">
+
+  <!-- Operator reference -->
+  <section class="bg-white rounded-lg border p-6 shadow-sm">
+    <h2 class="font-serif text-lg font-semibold mb-3">Core operators (locked)</h2>
+    <div class="font-mono text-sm space-y-1 bg-slate-50 p-4 rounded">
+      <div>Vᵢ = C + K − S + 0.5·A</div>
+      <div>sᵢ = (A·C / 100) · sign(K − S) · max(|K − S|, 0.1)</div>
+      <div>qᵢ = (0.6·C + 0.4·A) / 10</div>
+      <div>Bᵢⱼ = √(qᵢ·qⱼ) · 2^(−(Sᵢ+Sⱼ)/10) ∈ [0,1]</div>
+      <div>λ₂ = second-smallest eigenvalue of raw Laplacian L = D − W</div>
+    </div>
+    <p class="text-xs text-slate-500 mt-3">Aggregates (V̄, V_min, s_min, B̄) rounded to 6 d.p. before every classifier comparison.</p>
+  </section>
+
+  <!-- Live tuner -->
+  <section class="bg-white rounded-lg border p-6 shadow-sm">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-serif text-lg font-semibold">Node tuner & live computation</h2>
+      <button onclick="loadPreset('nordic')" class="text-xs px-3 py-1 border rounded hover:bg-slate-50">Load Nordic preset</button>
+    </div>
+
+    <div class="grid md:grid-cols-4 gap-4 mb-6">
+      <div>
+        <label class="text-xs font-medium text-slate-600">Node</label>
+        <select id="nodeSel" onchange="syncSliders()" class="w-full mt-1 border rounded px-2 py-1.5 text-sm">
+          <option value="0">Helm</option>
+          <option value="1">Shield</option>
+          <option value="2">Lore</option>
+          <option value="3">Stewards</option>
+          <option value="4">Archive</option>
+          <option value="5">Craft</option>
+          <option value="6">Hands</option>
+          <option value="7">Flow</option>
+        </select>
+      </div>
+      <div><label class="text-xs">C <span id="cVal" class="font-mono">8.0</span></label><input type="range" id="c" min="1" max="10" step="0.5" value="8" class="w-full" oninput="update()"></div>
+      <div><label class="text-xs">K <span id="kVal" class="font-mono">7.5</span></label><input type="range" id="k" min="1" max="10" step="0.5" value="7.5" class="w-full" oninput="update()"></div>
+      <div><label class="text-xs">S <span id="sVal" class="font-mono">5.0</span></label><input type="range" id="s" min="1" max="15" step="0.5" value="5" class="w-full" oninput="update()"></div>
+      <div><label class="text-xs">A <span id="aVal" class="font-mono">6.0</span></label><input type="range" id="a" min="1" max="10" step="0.5" value="6" class="w-full" oninput="update()"></div>
+    </div>
+
+    <div class="grid sm:grid-cols-3 gap-4 text-sm font-mono">
+      <div class="bg-slate-50 p-3 rounded">V̄ <span id="vbar" class="font-bold">—</span></div>
+      <div class="bg-slate-50 p-3 rounded">V_min <span id="vmin" class="font-bold">—</span></div>
+      <div class="bg-slate-50 p-3 rounded">B̄ <span id="bbar" class="font-bold">—</span></div>
+      <div class="bg-slate-50 p-3 rounded">s_min <span id="smin" class="font-bold">—</span></div>
+      <div class="bg-slate-50 p-3 rounded">λ₂ <span id="lam" class="font-bold">—</span></div>
+      <div id="regimeBox" class="p-3 rounded font-semibold text-center">—</div>
+    </div>
+  </section>
+
+  <!-- Matrix -->
+  <section class="bg-white rounded-lg border p-6 shadow-sm">
+    <h2 class="font-serif text-lg font-semibold mb-3">Bond strength matrix Bᵢⱼ</h2>
+    <div id="matrix" class="grid grid-cols-9 gap-1 text-[10px] font-mono text-center overflow-x-auto"></div>
+  </section>
+
+  <!-- Phase space -->
+  <section class="bg-white rounded-lg border p-6 shadow-sm">
+    <h2 class="font-serif text-lg font-semibold mb-2">Phase space (illustrative points)</h2>
+    <div class="chart-box"><canvas id="phaseChart"></canvas></div>
+  </section>
+
+  <!-- Classifier rules -->
+  <section class="bg-white rounded-lg border p-6 shadow-sm text-sm">
+    <h2 class="font-serif text-lg font-semibold mb-3">Classifier precedence (v1.2-Final)</h2>
+    <ol class="list-decimal pl-5 space-y-1 text-slate-700">
+      <li><strong>Freeze / Collapse</strong> — V̄ &lt; 0 ∧ V_min &lt; −3 ∧ B̄ &lt; 0.15</li>
+      <li><strong>Systemic Crisis</strong> — V̄ &lt; 6 ∧ V_min &lt; 0 ∧ B̄ &lt; 0.20</li>
+      <li><strong>Phantom Type II</strong> — s_min &lt; −0.65</li>
+      <li><strong>Local Node Failure</strong> — V_min &lt; 4.0</li>
+      <li><strong>Stable Adaptive</strong> — V̄ &gt; 10 ∧ V_min &gt; 5 ∧ B̄ &gt; 0.28 ∧ s_min &gt; −0.25</li>
+      <li><strong>Strained</strong> — residual (4 ≤ V̄ ≤ 10 or near-Stable that fails a condition)</li>
+    </ol>
+    <p class="text-xs text-slate-500 mt-3">Evaluation order, not severity. Unclassified reserved for data-integrity failures.</p>
+  </section>
+
+</main>
+
+<footer class="border-t mt-12 py-6 text-center text-xs text-slate-500">
+  Open research artefact · Kari McKern · <a href="https://neuralnations.org" class="underline">neuralnations.org</a> · <a href="https://github.com/KaliBond/wintermute" class="underline">wintermute</a>
+</footer>
+
+<script>
+const NODES = ["Helm","Shield","Lore","Stewards","Archive","Craft","Hands","Flow"];
+
+// Illustrative presets (not scored data)
+const PRESETS = {
+  nordic: [
+    {C:9.5,K:9,S:3,A:8.5}, {C:8.5,K:8.5,S:3.5,A:7.5}, {C:9,K:8.5,S:3,A:8},
+    {C:8,K:8,S:4,A:7}, {C:9,K:9,S:3,A:8.5}, {C:8.5,K:9,S:3.5,A:8},
+    {C:8,K:8,S:3.5,A:7.5}, {C:8.5,K:8.5,S:3,A:8}
+  ]
+};
+
+let nodes = JSON.parse(JSON.stringify(PRESETS.nordic));
+
+function sign(x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
+function round6(x) { return Math.round(x * 1e6) / 1e6; }
+
+function compute() {
+  const V = [], s = [], q = [];
+  for (let i = 0; i < 8; i++) {
+    const {C,K,S,A} = nodes[i];
+    V.push(C + K - S + 0.5 * A);
+    const delta = K - S;
+    s.push((A * C / 100) * sign(delta) * Math.max(Math.abs(delta), 0.1));
+    q.push((0.6 * C + 0.4 * A) / 10);
+  }
+
+  const B = Array.from({length:8}, () => Array(8).fill(0));
+  let sumB = 0, cnt = 0;
+  for (let i = 0; i < 8; i++) for (let j = i+1; j < 8; j++) {
+    const bij = Math.min(1, Math.max(0, Math.sqrt(q[i]*q[j]) * Math.pow(2, -(nodes[i].S + nodes[j].S)/10)));
+    B[i][j] = B[j][i] = bij;
+    sumB += bij; cnt++;
+  }
+  const Bbar = sumB / cnt;
+
+  const Vbar = V.reduce((a,b)=>a+b,0)/8;
+  const Vmin = Math.min(...V);
+  const smin = Math.min(...s);
+
+  // Laplacian eigenvalues (Jacobi)
+  const L = Array.from({length:8}, () => Array(8).fill(0));
+  for (let i = 0; i < 8; i++) {
+    let d = 0;
+    for (let j = 0; j < 8; j++) if (i !== j) d += B[i][j];
+    for (let j = 0; j < 8; j++) L[i][j] = (i===j) ? d : -B[i][j];
+  }
+  const lambda2 = fiedler(L);
+
+  const regime = classify(round6(Vbar), round6(Vmin), round6(Bbar), round6(smin));
+
+  return {V, s, q, B, Vbar, Vmin, Bbar, smin, lambda2, regime};
+}
+
+function fiedler(L) {
+  let A = L.map(r => [...r]);
+  const N = 8;
+  for (let it = 0; it < 80; it++) {
+    let max = 0, p=0, q=0;
+    for (let i=0;i<N-1;i++) for (let j=i+1;j<N;j++) if (Math.abs(A[i][j])>max) { max=Math.abs(A[i][j]); p=i; q=j; }
+    if (max < 1e-10) break;
+    const d = A[q][q]-A[p][p];
+    let t = Math.abs(d)<1e-12 ? 1 : (d/(2*A[p][q]) > 0 ? 1 : -1) / (Math.abs(d/(2*A[p][q])) + Math.sqrt(1 + Math.pow(d/(2*A[p][q]),2)));
+    const c = 1/Math.sqrt(1+t*t), s = t*c, tau = s/(1+c);
+    const tmp = A[p][q];
+    A[p][q]=A[q][p]=0;
+    A[p][p] -= t*tmp; A[q][q] += t*tmp;
+    for (let i=0;i<N;i++) if (i!==p && i!==q) {
+      const Aip=A[i][p], Aiq=A[i][q];
+      A[i][p]=A[p][i]=Aip - s*(Aiq + tau*Aip);
+      A[i][q]=A[q][i]=Aiq + s*(Aip - tau*Aiq);
+    }
+  }
+  const ev = A.map((_,i)=>Math.max(0,A[i][i])).sort((a,b)=>a-b);
+  return ev[1];
+}
+
+function classify(Vbar, Vmin, Bbar, smin) {
+  if (Vbar < 0 && Vmin < -3 && Bbar < 0.15) return {name:"Freeze / Collapse", cls:"bg-rose-900 text-white"};
+  if (Vbar < 6 && Vmin < 0 && Bbar < 0.20) return {name:"Systemic Crisis", cls:"bg-rose-700 text-white"};
+  if (smin < -0.65) return {name:"Phantom Type II", cls:"bg-purple-800 text-white"};
+  if (Vmin < 4.0) return {name:"Local Node Failure", cls:"bg-amber-600 text-white"};
+  if (Vbar > 10 && Vmin > 5 && Bbar > 0.28 && smin > -0.25) return {name:"Stable Adaptive", cls:"bg-emerald-700 text-white"};
+  return {name:"Strained", cls:"bg-amber-500 text-slate-900"};
+}
+
+function update() {
+  const idx = +document.getElementById('nodeSel').value;
+  nodes[idx] = {
+    C: +document.getElementById('c').value,
+    K: +document.getElementById('k').value,
+    S: +document.getElementById('s').value,
+    A: +document.getElementById('a').value
+  };
+  document.getElementById('cVal').textContent = nodes[idx].C.toFixed(1);
+  document.getElementById('kVal').textContent = nodes[idx].K.toFixed(1);
+  document.getElementById('sVal').textContent = nodes[idx].S.toFixed(1);
+  document.getElementById('aVal').textContent = nodes[idx].A.toFixed(1);
+
+  const r = compute();
+  document.getElementById('vbar').textContent = r.Vbar.toFixed(2);
+  document.getElementById('vmin').textContent = r.Vmin.toFixed(2);
+  document.getElementById('bbar').textContent = r.Bbar.toFixed(3);
+  document.getElementById('smin').textContent = r.smin.toFixed(3);
+  document.getElementById('lam').textContent = r.lambda2.toFixed(3);
+  const box = document.getElementById('regimeBox');
+  box.textContent = r.regime.name;
+  box.className = `p-3 rounded font-semibold text-center ${r.regime.cls}`;
+
+  renderMatrix(r.B);
+}
+
+function syncSliders() {
+  const idx = +document.getElementById('nodeSel').value;
+  const n = nodes[idx];
+  document.getElementById('c').value = n.C;
+  document.getElementById('k').value = n.K;
+  document.getElementById('s').value = n.S;
+  document.getElementById('a').value = n.A;
+  update();
+}
+
+function loadPreset(name) {
+  nodes = JSON.parse(JSON.stringify(PRESETS[name]));
+  syncSliders();
+}
+
+function renderMatrix(B) {
+  const el = document.getElementById('matrix');
+  el.innerHTML = '<div></div>' + NODES.map(n=>`<div class="font-bold text-slate-400">${n.slice(0,3)}</div>`).join('');
+  for (let i=0;i<8;i++) {
+    el.innerHTML += `<div class="font-bold text-slate-400 flex items-center justify-center">${NODES[i].slice(0,3)}</div>`;
+    for (let j=0;j<8;j++) {
+      const v = B[i][j];
+      const bg = i===j ? '#e2e8f0' : v < 0.2 ? '#fecaca' : v < 0.35 ? '#fde68a' : '#a7f3d0';
+      const col = i===j ? '#64748b' : '#1e293b';
+      el.innerHTML += `<div class="p-1 rounded matrix-cell" style="background:${bg};color:${col}">${i===j?'—':v.toFixed(2)}</div>`;
+    }
+  }
+}
+
+// Phase chart (static illustrative)
+new Chart(document.getElementById('phaseChart'), {
+  type: 'scatter',
+  data: {
+    datasets: [{
+      label: 'Illustrative',
+      data: [
+        {x:12.4, y:0.48, label:'Nordic-like'},
+        {x:7.2, y:0.26, label:'Industrial'},
+        {x:3.5, y:0.13, label:'Phantom example'},
+        {x:5.4, y:0.18, label:'Crisis example'}
+      ],
+      backgroundColor: ['#059669','#d97706','#7c3aed','#be123c'],
+      pointRadius: 8
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    scales: {
+      x: { title: {display:true, text:'V̄'}, min:0, max:16 },
+      y: { title: {display:true, text:'B̄'}, min:0, max:0.6 }
+    },
+    plugins: { tooltip: { callbacks: { label: ctx => ctx.raw.label } } }
+  }
+});
+
+update();
+</script>
+</body>
+</html>
